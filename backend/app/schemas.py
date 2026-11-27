@@ -64,6 +64,26 @@ class WhatIfResponse(BaseModel):
 
 class AllocateRequest(BaseModel):
     budget: float = Field(..., gt=0, le=5000, description="Rescue budget in lakhs INR")
+    false_rescue_cost: float = Field(default=1.0, ge=0.5, le=3.0)
+    missed_rescue_cost: float = Field(default=1.0, ge=0.5, le=3.0)
+
+
+class CounterfactualRequest(BaseModel):
+    budget: float = Field(default=150.0, gt=0, le=5000)
+    false_rescue_cost: float = Field(default=1.0, ge=0.5, le=3.0)
+    missed_rescue_cost: float = Field(default=1.0, ge=0.5, le=3.0)
+
+
+class CounterfactualResponse(BaseModel):
+    business_id: str
+    budget_lakhs: float
+    currently_funded: bool
+    is_candidate: bool
+    budget_counterfactual: str
+    feature_counterfactual: str
+    n_funded: int
+    optimizer_expected_value: float
+    funded_sample: List[str]
 
 
 class FundedBusinessOut(BaseModel):

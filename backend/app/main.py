@@ -16,6 +16,8 @@ from app.schemas import (
     AllocateRequest,
     AllocateResponse,
     BusinessSummaryOut,
+    CounterfactualRequest,
+    CounterfactualResponse,
     DecisionCreateRequest,
     DecisionOut,
     ExplainResponse,
@@ -192,7 +194,12 @@ def run_allocation(
         for b, p in rows
     ]
     candidates_df = pd.DataFrame(records)
-    result = ml_service.run_allocation(candidates_df, payload.budget)
+    result = ml_service.run_allocation(
+        candidates_df,
+        payload.budget,
+        false_rescue_cost=payload.false_rescue_cost,
+        missed_rescue_cost=payload.missed_rescue_cost,
+    )
 
     alloc = Allocation(
         budget_lakhs=result["budget_lakhs"],
@@ -220,6 +227,153 @@ def run_allocation(
         optimizer=result["optimizer"],
         skipped_by_optimizer=result.get("skipped_by_optimizer", []),
         picked_by_optimizer=result.get("picked_by_optimizer", []),
+    )
+
+
+@app.post("/businesses/{business_id}/counterfactual", response_model=CounterfactualResponse)
+def business_counterfactual(
+    business_id: str,
+    payload: CounterfactualRequest,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    biz = db.query(Business).filter(Business.business_id == business_id).first()
+    if not biz:
+        raise HTTPException(status_code=404, detail="Business not found")
+
+    pred = db.query(Prediction).filter(Prediction.business_id == business_id).first()
+    risk_score = float(pred.risk_score) if pred else 0.0
+
+    rows = (
+        db.query(Business, Prediction)
+        .join(Prediction, Business.business_id == Prediction.business_id)
+        .filter(Prediction.risk_score > 0.5)
+        .all()
+    )
+    records = [
+        {
+            "business_id": b.business_id,
+            "sector": b.sector,
+            "risk_score": float(p.risk_score),
+            "cash_flow_to_debt": float(b.cash_flow_to_debt),
+            "requested_capital_lakhs": float(b.requested_capital_lakhs),
+        }
+        for b, p in rows
+    ]
+    candidates_df = pd.DataFrame(records)
+    base_alloc = ml_service.run_allocation(
+        candidates_df,
+        payload.budget,
+        false_rescue_cost=payload.false_rescue_cost,
+        missed_rescue_cost=payload.missed_rescue_cost,
+    )
+    funded_ids = [b["business_id"] for b in base_alloc["optimizer"]["businesses"]]
+    currently_funded = business_id in funded_ids
+    is_candidate = risk_score > 0.5
+
+    if not is_candidate:
+        return CounterfactualResponse(
+            business_id=business_id,
+            budget_lakhs=payload.budget,
+            currently_funded=False,
+            is_candidate=False,
+            budget_counterfactual="Not eligible: distress risk score is 50% or below, so no rescue funding is triggered.",
+            feature_counterfactual="Increase payment delay or reduce cash flow to debt above distress threshold (>50%) to enter candidate pool.",
+            n_funded=base_alloc["optimizer"]["n_funded"],
+            optimizer_expected_value=base_alloc["optimizer"]["expected_value"],
+            funded_sample=funded_ids[:8],
+        )
+
+    if currently_funded:
+        budget_msg = f"Already funded at Rs {payload.budget:.1f}L budget."
+        # Check smallest budget cut that removes this business
+        cut_found = None
+        for step_b in range(int(max(1, payload.budget - 5)), 0, -5):
+            test_res = ml_service.run_allocation(
+                candidates_df,
+                float(step_b),
+                false_rescue_cost=payload.false_rescue_cost,
+                missed_rescue_cost=payload.missed_rescue_cost,
+            )
+            if business_id not in {b["business_id"] for b in test_res["optimizer"]["businesses"]}:
+                cut_found = step_b
+                break
+        if cut_found is not None:
+            budget_msg = f"Currently funded at Rs {payload.budget:.1f}L; drops out if budget falls to Rs {cut_found:.1f}L."
+        feature_msg = "No feature improvement needed to qualify; efficiency already beats competing candidates."
+    else:
+        # Find smallest budget increase (in 5L steps up to +250L) that funds this business
+        budget_msg = f"Needs more than +Rs 250L additional budget (above Rs {payload.budget + 250:.1f}L) to enter funded set."
+        for extra in range(5, 255, 5):
+            test_b = payload.budget + extra
+            test_res = ml_service.run_allocation(
+                candidates_df,
+                test_b,
+                false_rescue_cost=payload.false_rescue_cost,
+                missed_rescue_cost=payload.missed_rescue_cost,
+            )
+            if business_id in {b["business_id"] for b in test_res["optimizer"]["businesses"]}:
+                budget_msg = f"Increasing total rescue budget by +Rs {extra:.0f}L (to Rs {test_b:.1f}L) moves {business_id} into the funded set."
+                break
+
+        # Find smallest single-feature change (cash_flow_to_debt or requested_capital_lakhs) that flips to funded
+        feature_msg = "No single-feature adjustment within normal range flips funding at this budget; try increasing budget or lowering requested capital."
+        base_features = {col: float(getattr(biz, col)) for col in FEATURE_COLS}
+        found_flip = False
+
+        # Test 1: reducing requested_capital_lakhs in 1L steps
+        orig_cap = float(biz.requested_capital_lakhs)
+        for delta_cap in [1.0, 2.0, 4.0, 6.0, 10.0]:
+            new_cap = max(1.0, round(orig_cap - delta_cap, 1))
+            if new_cap >= orig_cap:
+                continue
+            mod_df = candidates_df.copy()
+            mod_df.loc[mod_df["business_id"] == business_id, "requested_capital_lakhs"] = new_cap
+            test_res = ml_service.run_allocation(
+                mod_df,
+                payload.budget,
+                false_rescue_cost=payload.false_rescue_cost,
+                missed_rescue_cost=payload.missed_rescue_cost,
+            )
+            if business_id in {b["business_id"] for b in test_res["optimizer"]["businesses"]}:
+                feature_msg = f"Reducing requested capital by Rs {orig_cap - new_cap:.1f}L (from Rs {orig_cap:.1f}L to Rs {new_cap:.1f}L) flips this case to funded."
+                found_flip = True
+                break
+
+        # Test 2: improving cash_flow_to_debt via what-if model
+        if not found_flip:
+            orig_cf = base_features["cash_flow_to_debt"]
+            for step_cf in [0.1, 0.2, 0.35, 0.5, 0.75]:
+                new_cf = min(1.2, round(orig_cf + step_cf, 3))
+                if new_cf <= orig_cf:
+                    continue
+                mod_features = {**base_features, "cash_flow_to_debt": new_cf}
+                new_risk, _, _ = ml_service.predict_and_explain_one(mod_features)
+                if new_risk <= 0.5:
+                    continue
+                mod_df = candidates_df.copy()
+                mod_df.loc[mod_df["business_id"] == business_id, "cash_flow_to_debt"] = new_cf
+                mod_df.loc[mod_df["business_id"] == business_id, "risk_score"] = new_risk
+                test_res = ml_service.run_allocation(
+                    mod_df,
+                    payload.budget,
+                    false_rescue_cost=payload.false_rescue_cost,
+                    missed_rescue_cost=payload.missed_rescue_cost,
+                )
+                if business_id in {b["business_id"] for b in test_res["optimizer"]["businesses"]}:
+                    feature_msg = f"Improving cash_flow_to_debt by +{new_cf - orig_cf:.2f} (to {new_cf:.2f}) raises recovery efficiency enough to get funded."
+                    break
+
+    return CounterfactualResponse(
+        business_id=business_id,
+        budget_lakhs=payload.budget,
+        currently_funded=currently_funded,
+        is_candidate=True,
+        budget_counterfactual=budget_msg,
+        feature_counterfactual=feature_msg,
+        n_funded=base_alloc["optimizer"]["n_funded"],
+        optimizer_expected_value=base_alloc["optimizer"]["expected_value"],
+        funded_sample=funded_ids[:8],
     )
 
 

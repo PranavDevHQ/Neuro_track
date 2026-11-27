@@ -188,6 +188,34 @@ export async function runWhatIf(
   });
 }
 
+export interface CounterfactualResponse {
+  business_id: string;
+  budget_lakhs: number;
+  currently_funded: boolean;
+  is_candidate: boolean;
+  budget_counterfactual: string;
+  feature_counterfactual: string;
+  n_funded: number;
+  optimizer_expected_value: number;
+  funded_sample: string[];
+}
+
+export async function fetchCounterfactual(
+  businessId: string,
+  budget = 150,
+  falseRescueCost = 1.0,
+  missedRescueCost = 1.0
+): Promise<CounterfactualResponse> {
+  return request<CounterfactualResponse>(`/businesses/${encodeURIComponent(businessId)}/counterfactual`, {
+    method: "POST",
+    body: JSON.stringify({
+      budget,
+      false_rescue_cost: falseRescueCost,
+      missed_rescue_cost: missedRescueCost,
+    }),
+  });
+}
+
 export async function runAllocation(budget: number): Promise<AllocateResponse> {
   return request<AllocateResponse>("/allocate", {
     method: "POST",

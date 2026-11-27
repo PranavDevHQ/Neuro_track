@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
+  CounterfactualResponse,
   DriverItem,
   ExplainResponse,
   fetchBusinessExplain,
+  fetchCounterfactual,
   runWhatIf,
 } from "../api";
 import { Layout } from "../components/Layout";
@@ -41,12 +43,19 @@ export function CaseDetailPage() {
   const [simulating, setSimulating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [court, setCourt] = useState<CounterfactualResponse | null>(null);
+  const [courtLoading, setCourtLoading] = useState(false);
+  const [falseRescueCost, setFalseRescueCost] = useState(1.0);
+  const [missedRescueCost, setMissedRescueCost] = useState(1.0);
+
   const debounceRef = useRef<number | null>(null);
+  const courtDebounceRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!businessId) return;
     let active = true;
     setLoading(true);
+    setCourtLoading(true);
     fetchBusinessExplain(businessId)
       .then((data) => {
         if (!active) return;
@@ -64,10 +73,40 @@ export function CaseDetailPage() {
       .finally(() => {
         if (active) setLoading(false);
       });
+
+    fetchCounterfactual(businessId, 150, 1.0, 1.0)
+      .then((cf) => {
+        if (active) setCourt(cf);
+      })
+      .catch(() => {
+        // non-blocking
+      })
+      .finally(() => {
+        if (active) setCourtLoading(false);
+      });
+
     return () => {
       active = false;
     };
   }, [businessId]);
+
+  const handleCostSlider = (nextFalse: number, nextMissed: number) => {
+    setFalseRescueCost(nextFalse);
+    setMissedRescueCost(nextMissed);
+    if (!businessId) return;
+    if (courtDebounceRef.current) {
+      window.clearTimeout(courtDebounceRef.current);
+    }
+    courtDebounceRef.current = window.setTimeout(async () => {
+      setCourtLoading(true);
+      try {
+        const cf = await fetchCounterfactual(businessId, 150, nextFalse, nextMissed);
+        setCourt(cf);
+      } finally {
+        setCourtLoading(false);
+      }
+    }, 180);
+  };
 
   const maxAbsShap = useMemo(() => {
     const maxVal = drivers.reduce((acc, d) => Math.max(acc, Math.abs(d.value)), 0.1);
@@ -219,6 +258,83 @@ export function CaseDetailPage() {
                 })}
               </div>
             </div>
+          </div>
+          <div className="card" style={{ marginTop: 24 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+              <div>
+                <h2 style={{ fontSize: 16, fontWeight: 600 }}>Budget Court &mdash; What Would Flip This Decision</h2>
+                <p style={{ fontSize: 13, color: "var(--muted)" }}>
+                  Counterfactual analysis at Rs 150.0L budget and sensitivity to asymmetric error costs.
+                </p>
+              </div>
+              {court && (
+                <span className={`tag ${court.currently_funded ? "tag-stable" : "tag-watch"}`}>
+                  {court.currently_funded ? "Funded at Rs 150L" : "Not funded at Rs 150L"}
+                </span>
+              )}
+            </div>
+
+            {courtLoading && !court ? (
+              <div className="loading-state">Computing counterfactuals...</div>
+            ) : court ? (
+              <div className="grid-2">
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div className="stat-card">
+                    <div className="stat-label">Budget Counterfactual</div>
+                    <div style={{ fontSize: 14 }}>{court.budget_counterfactual}</div>
+                  </div>
+                  <div className="stat-card">
+                    <div className="stat-label">Feature Counterfactual</div>
+                    <div style={{ fontSize: 14 }}>{court.feature_counterfactual}</div>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  <div className="slider-item">
+                    <div className="slider-head">
+                      <span>Cost of False Rescue (funding non-recovering SME)</span>
+                      <span className="num">{falseRescueCost.toFixed(1)}x</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={3.0}
+                      step={0.1}
+                      value={falseRescueCost}
+                      onChange={(e) => handleCostSlider(Number(e.target.value), missedRescueCost)}
+                    />
+                  </div>
+
+                  <div className="slider-item">
+                    <div className="slider-head">
+                      <span>Cost of Missed Rescue (skipping recoverable SME)</span>
+                      <span className="num">{missedRescueCost.toFixed(1)}x</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={3.0}
+                      step={0.1}
+                      value={missedRescueCost}
+                      onChange={(e) => handleCostSlider(falseRescueCost, Number(e.target.value))}
+                    />
+                  </div>
+
+                  <div className="stat-card">
+                    <div className="stat-label">
+                      Re-scored Funded Set {courtLoading ? "(updating...)" : ""}
+                    </div>
+                    <div style={{ fontSize: 14 }}>
+                      <strong className="num">{court.n_funded}</strong> businesses funded &middot; Expected value{" "}
+                      <strong className="num">Rs {court.optimizer_expected_value.toFixed(1)}L</strong>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 6 }} className="num">
+                      Sample funded IDs: {court.funded_sample.join(", ") || "None"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       )}

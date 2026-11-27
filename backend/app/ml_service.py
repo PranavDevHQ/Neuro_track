@@ -153,7 +153,13 @@ class NeuroTrackMLService:
         drivers.sort(key=lambda item: abs(item["value"]), reverse=True)
         return risk_score, recovery_prob, drivers
 
-    def run_allocation(self, candidates_df: pd.DataFrame, budget_lakhs: float) -> Dict[str, Any]:
+    def run_allocation(
+        self,
+        candidates_df: pd.DataFrame,
+        budget_lakhs: float,
+        false_rescue_cost: float = 1.0,
+        missed_rescue_cost: float = 1.0,
+    ) -> Dict[str, Any]:
         """Exact 0/1 Knapsack DP and Naive risk-only baseline from 2_model/allocation_optimizer.py."""
         flagged = candidates_df[candidates_df["risk_score"] > 0.5].copy()
         if flagged.empty:
@@ -170,6 +176,8 @@ class NeuroTrackMLService:
                 "uplift_pct": 0.0,
                 "baseline": empty_strategy,
                 "optimizer": empty_strategy,
+                "skipped_by_optimizer": [],
+                "picked_by_optimizer": [],
             }
 
         flagged["expected_recovery_prob"] = np.clip(
@@ -182,8 +190,19 @@ class NeuroTrackMLService:
         cap = flagged.reset_index(drop=True)
         cap["requested_capital_lakhs"] = (cap["requested_capital_lakhs"] * scale).round() / scale
         cap["expected_value"] = cap["requested_capital_lakhs"] * cap["expected_recovery_prob"]
+        if abs(false_rescue_cost - 1.0) < 1e-6 and abs(missed_rescue_cost - 1.0) < 1e-6:
+            knapsack_values = cap["expected_value"].values
+        else:
+            knapsack_values = np.maximum(
+                0.0,
+                cap["requested_capital_lakhs"].values
+                * (
+                    cap["expected_recovery_prob"].values * missed_rescue_cost
+                    - (1.0 - cap["expected_recovery_prob"].values) * (false_rescue_cost - 1.0) * 0.5
+                ),
+            )
         weights = (cap["requested_capital_lakhs"] * scale).round().astype(int).values
-        values = cap["expected_value"].values
+        values = knapsack_values
         n = len(cap)
         W = int(round(budget_lakhs * scale))
 
