@@ -33,6 +33,12 @@ export function Layout({ children }: LayoutProps) {
               Portfolio
             </NavLink>
             <NavLink
+              to="/rank-vs-allocate"
+              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+            >
+              Rank vs Allocate
+            </NavLink>
+            <NavLink
               to="/allocation"
               className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
             >

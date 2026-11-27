@@ -83,6 +83,16 @@ class StrategyResultOut(BaseModel):
     businesses: List[FundedBusinessOut]
 
 
+class AllocationDiffItemOut(BaseModel):
+    business_id: str
+    sector: str
+    risk_score: float
+    requested_capital: float
+    expected_recovery_prob: float
+    expected_value: float
+    reason: str
+
+
 class AllocateResponse(BaseModel):
     allocation_id: int
     budget_lakhs: float
@@ -90,6 +100,8 @@ class AllocateResponse(BaseModel):
     uplift_pct: float
     baseline: StrategyResultOut
     optimizer: StrategyResultOut
+    skipped_by_optimizer: List[AllocationDiffItemOut] = []
+    picked_by_optimizer: List[AllocationDiffItemOut] = []
 
 
 class DecisionCreateRequest(BaseModel):

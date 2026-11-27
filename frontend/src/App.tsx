@@ -6,6 +6,7 @@ import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { DecisionLogPage } from "./pages/DecisionLogPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
+import { RankVsAllocatePage } from "./pages/RankVsAllocatePage";
 
 function RequireAuth({ children }: { children: ReactNode }) {
   if (!getToken()) {
@@ -32,6 +33,14 @@ export function App() {
           element={
             <RequireAuth>
               <CaseDetailPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/rank-vs-allocate"
+          element={
+            <RequireAuth>
+              <RankVsAllocatePage />
             </RequireAuth>
           }
         />

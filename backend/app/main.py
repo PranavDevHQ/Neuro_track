@@ -218,6 +218,8 @@ def run_allocation(
         uplift_pct=result["uplift_pct"],
         baseline=result["baseline"],
         optimizer=result["optimizer"],
+        skipped_by_optimizer=result.get("skipped_by_optimizer", []),
+        picked_by_optimizer=result.get("picked_by_optimizer", []),
     )
 
 

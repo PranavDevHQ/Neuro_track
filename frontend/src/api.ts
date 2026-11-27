@@ -61,6 +61,16 @@ export interface StrategyResult {
   businesses: FundedBusiness[];
 }
 
+export interface AllocationDiffItem {
+  business_id: string;
+  sector: string;
+  risk_score: number;
+  requested_capital: number;
+  expected_recovery_prob: number;
+  expected_value: number;
+  reason: string;
+}
+
 export interface AllocateResponse {
   allocation_id: number;
   budget_lakhs: number;
@@ -68,6 +78,8 @@ export interface AllocateResponse {
   uplift_pct: number;
   baseline: StrategyResult;
   optimizer: StrategyResult;
+  skipped_by_optimizer: AllocationDiffItem[];
+  picked_by_optimizer: AllocationDiffItem[];
 }
 
 export interface DecisionRecord {

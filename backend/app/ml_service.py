@@ -238,6 +238,39 @@ class NeuroTrackMLService:
         opt_eff = (optimized_value / optimized_spend * 100.0) if optimized_spend > 0 else 0.0
         naive_eff = (naive_value / naive_spend * 100.0) if naive_spend > 0 else 0.0
 
+        baseline_items = to_business_list(naive_df)
+        optimizer_items = to_business_list(optimized)
+        baseline_ids = {item["business_id"] for item in baseline_items}
+        optimizer_ids = {item["business_id"] for item in optimizer_items}
+
+        skipped_by_optimizer = []
+        for item in baseline_items:
+            if item["business_id"] not in optimizer_ids:
+                skipped_by_optimizer.append(
+                    {
+                        **item,
+                        "reason": (
+                            f"High risk ({item['risk_score'] * 100:.1f}%) leaves low recovery "
+                            f"({item['expected_recovery_prob'] * 100:.1f}%), so Rs {item['requested_capital']:.1f}L "
+                            f"buys only Rs {item['expected_value']:.1f}L expected value."
+                        ),
+                    }
+                )
+
+        picked_by_optimizer = []
+        for item in optimizer_items:
+            if item["business_id"] not in baseline_ids:
+                picked_by_optimizer.append(
+                    {
+                        **item,
+                        "reason": (
+                            f"Rs {item['requested_capital']:.1f}L request with "
+                            f"{item['expected_recovery_prob'] * 100:.1f}% recovery yields "
+                            f"Rs {item['expected_value']:.1f}L expected value per rupee."
+                        ),
+                    }
+                )
+
         return {
             "budget_lakhs": round(float(budget_lakhs), 2),
             "n_candidates": int(len(cap)),
@@ -247,15 +280,17 @@ class NeuroTrackMLService:
                 "capital_deployed": round(naive_spend, 1),
                 "expected_value": round(naive_value, 1),
                 "efficiency_pct": round(naive_eff, 1),
-                "businesses": to_business_list(naive_df),
+                "businesses": baseline_items,
             },
             "optimizer": {
                 "n_funded": int(len(optimized)),
                 "capital_deployed": round(optimized_spend, 1),
                 "expected_value": round(optimized_value, 1),
                 "efficiency_pct": round(opt_eff, 1),
-                "businesses": to_business_list(optimized),
+                "businesses": optimizer_items,
             },
+            "skipped_by_optimizer": skipped_by_optimizer,
+            "picked_by_optimizer": picked_by_optimizer,
         }
 
 
