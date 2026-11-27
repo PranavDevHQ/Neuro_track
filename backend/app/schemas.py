@@ -63,7 +63,7 @@ class WhatIfResponse(BaseModel):
 
 
 class AllocateRequest(BaseModel):
-    budget: float = Field(..., gt=0, le=5000, description="Rescue budget in lakhs INR")
+    budget: float = Field(..., description="Rescue budget in lakhs INR")
     false_rescue_cost: float = Field(default=1.0, ge=0.5, le=3.0)
     missed_rescue_cost: float = Field(default=1.0, ge=0.5, le=3.0)
 
@@ -122,6 +122,7 @@ class FundedBusinessOut(BaseModel):
 class StrategyResultOut(BaseModel):
     n_funded: int
     capital_deployed: float
+    capital_used: float
     expected_value: float
     efficiency_pct: float
     businesses: List[FundedBusinessOut]

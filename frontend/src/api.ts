@@ -140,7 +140,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "Network error";
+    throw new Error(
+      `Cannot reach backend API (${API_BASE}${path}): ${detail}. Ensure uvicorn is running on port 8000.`
+    );
+  }
   if (res.status === 401 && path !== "/auth/login") {
     clearAuth();
     window.location.href = "/login";

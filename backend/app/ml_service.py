@@ -207,6 +207,7 @@ class NeuroTrackMLService:
             empty_strategy = {
                 "n_funded": 0,
                 "capital_deployed": 0.0,
+                "capital_used": 0.0,
                 "expected_value": 0.0,
                 "efficiency_pct": 0.0,
                 "businesses": [],
@@ -245,22 +246,26 @@ class NeuroTrackMLService:
         weights = (cap["requested_capital_lakhs"] * scale).round().astype(int).values
         values = knapsack_values
         n = len(cap)
-        W = int(round(budget_lakhs * scale))
+        total_cap_needed = float(cap["requested_capital_lakhs"].sum())
 
-        dp = np.zeros((n + 1, W + 1))
-        for i in range(1, n + 1):
-            w_i, v_i = weights[i - 1], values[i - 1]
-            dp[i, :] = dp[i - 1, :]
-            if w_i <= W:
-                dp[i, w_i:] = np.maximum(dp[i - 1, w_i:], dp[i - 1, : W - w_i + 1] + v_i)
+        if budget_lakhs >= total_cap_needed:
+            selected = list(range(n))
+        else:
+            W = int(round(budget_lakhs * scale))
+            dp = np.zeros((n + 1, W + 1))
+            for i in range(1, n + 1):
+                w_i, v_i = weights[i - 1], values[i - 1]
+                dp[i, :] = dp[i - 1, :]
+                if w_i <= W:
+                    dp[i, w_i:] = np.maximum(dp[i - 1, w_i:], dp[i - 1, : W - w_i + 1] + v_i)
 
-        selected: List[int] = []
-        w = W
-        for i in range(n, 0, -1):
-            if dp[i, w] != dp[i - 1, w]:
-                selected.append(i - 1)
-                w -= weights[i - 1]
-        selected = sorted(selected)
+            selected = []
+            w = W
+            for i in range(n, 0, -1):
+                if dp[i, w] != dp[i - 1, w]:
+                    selected.append(i - 1)
+                    w -= weights[i - 1]
+            selected = sorted(selected)
 
         optimized = cap.iloc[selected]
         optimized_spend = float(optimized["requested_capital_lakhs"].sum())
@@ -338,6 +343,7 @@ class NeuroTrackMLService:
             "baseline": {
                 "n_funded": int(len(naive_df)),
                 "capital_deployed": round(naive_spend, 1),
+                "capital_used": round(naive_spend, 1),
                 "expected_value": round(naive_value, 1),
                 "efficiency_pct": round(naive_eff, 1),
                 "businesses": baseline_items,
@@ -345,6 +351,7 @@ class NeuroTrackMLService:
             "optimizer": {
                 "n_funded": int(len(optimized)),
                 "capital_deployed": round(optimized_spend, 1),
+                "capital_used": round(optimized_spend, 1),
                 "expected_value": round(optimized_value, 1),
                 "efficiency_pct": round(opt_eff, 1),
                 "businesses": optimizer_items,

@@ -178,6 +178,19 @@ def run_allocation(
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if payload.budget <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Rescue budget must be greater than 0 lakhs INR.",
+        )
+
+    total_businesses = db.query(Business).count()
+    if total_businesses == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No businesses found in database. Run seed.py first.",
+        )
+
     rows = (
         db.query(Business, Prediction)
         .join(Prediction, Business.business_id == Prediction.business_id)
