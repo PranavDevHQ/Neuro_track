@@ -23,6 +23,7 @@ from app.schemas import (
     ExplainResponse,
     LoginRequest,
     LoginResponse,
+    SentinelResponse,
     UserOut,
     WhatIfRequest,
     WhatIfResponse,
@@ -437,6 +438,24 @@ def list_decisions(
         )
         for d, a in rows
     ]
+
+
+@app.get("/sentinel", response_model=SentinelResponse)
+def sentinel_timeline(
+    quarter: str = Query(default="Q4"),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = db.query(Business).order_by(asc(Business.business_id)).limit(120).all()
+    records = [
+        {
+            "business_id": b.business_id,
+            "sector": b.sector,
+            **{col: float(getattr(b, col)) for col in FEATURE_COLS},
+        }
+        for b in rows
+    ]
+    return ml_service.get_sentinel_quarter(pd.DataFrame(records), quarter)
 
 
 @app.get("/model-info")

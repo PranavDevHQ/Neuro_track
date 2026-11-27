@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { BusinessSummary, fetchBusinesses } from "../api";
+import { BusinessSummary, SentinelResponse, fetchBusinesses, fetchSentinel } from "../api";
 import { Layout } from "../components/Layout";
 
 type SortKey = "business_id" | "sector" | "requested_capital" | "risk_score" | "expected_recovery_prob";
@@ -20,6 +20,31 @@ export function PortfolioPage() {
   const [sortBy, setSortBy] = useState<SortKey>("risk_score");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
+
+  const [quarterIdx, setQuarterIdx] = useState(3); // 0=Q1 .. 3=Q4
+  const [sentinel, setSentinel] = useState<SentinelResponse | null>(null);
+  const [sentinelLoading, setSentinelLoading] = useState(false);
+
+  const QUARTERS = ["Q1", "Q2", "Q3", "Q4"];
+  const activeQuarter = QUARTERS[quarterIdx] || "Q4";
+
+  useEffect(() => {
+    let active = true;
+    setSentinelLoading(true);
+    fetchSentinel(activeQuarter)
+      .then((res) => {
+        if (active) setSentinel(res);
+      })
+      .catch(() => {
+        // non-blocking
+      })
+      .finally(() => {
+        if (active) setSentinelLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeQuarter]);
 
   useEffect(() => {
     let active = true;
@@ -123,6 +148,76 @@ export function PortfolioPage() {
           <div className="stat-label">Allocation candidates (&gt; 0.50)</div>
           <div className="stat-value num">{counts.candidates}</div>
         </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 24 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 14 }}>
+          <div>
+            <h2 style={{ fontSize: 16, fontWeight: 600 }}>Sentinel Timeline &mdash; {activeQuarter}</h2>
+            <p style={{ fontSize: 13, color: "var(--muted)" }}>
+              Simulated causal quarterly trajectory (fixed seed, no future information). Alerts sorted by biggest risk jump.
+            </p>
+          </div>
+          <div style={{ minWidth: 220 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, color: "var(--muted)", marginBottom: 4 }}>
+              <span>Quarter</span>
+              <strong className="num" style={{ color: "var(--accent)" }}>{activeQuarter}</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={3}
+              step={1}
+              value={quarterIdx}
+              onChange={(e) => setQuarterIdx(Number(e.target.value))}
+              aria-label="Sentinel quarter slider"
+            />
+          </div>
+        </div>
+
+        {sentinelLoading && !sentinel ? (
+          <div className="loading-state">Loading quarterly sentinel alerts...</div>
+        ) : sentinel && sentinel.alerts.length > 0 ? (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Business</th>
+                  <th>Sector</th>
+                  <th>Risk ({activeQuarter})</th>
+                  <th>Change vs Prev</th>
+                  <th>Top 3 SHAP Drivers Moved</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sentinel.alerts.slice(0, 6).map((a) => (
+                  <tr
+                    key={a.business_id}
+                    className="clickable"
+                    onClick={() => navigate(`/cases/${a.business_id}`)}
+                  >
+                    <td className="num" style={{ fontWeight: 500 }}>{a.business_id}</td>
+                    <td>{a.sector}</td>
+                    <td className="num">{(a.risk_score * 100).toFixed(1)}%</td>
+                    <td className="num">
+                      <span className={`tag ${a.risk_delta > 0.05 ? "tag-critical" : "tag-watch"}`}>
+                        {a.risk_delta >= 0 ? "+" : ""}
+                        {(a.risk_delta * 100).toFixed(1)}%
+                      </span>
+                    </td>
+                    <td style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                      {a.top_moved_drivers
+                        .map((d) => `${d.label} (${d.delta_shap >= 0 ? "+" : ""}${d.delta_shap.toFixed(2)})`)
+                        .join(" · ")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="empty-state">No sentinel alerts for this quarter.</div>
+        )}
       </div>
 
       <div className="card">

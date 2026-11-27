@@ -234,6 +234,34 @@ export async function submitDecision(
   });
 }
 
+export interface SentinelDriverMove {
+  feature: string;
+  label: string;
+  delta_shap: number;
+  current_shap: number;
+}
+
+export interface SentinelItem {
+  business_id: string;
+  sector: string;
+  risk_score: number;
+  prev_risk_score: number;
+  risk_delta: number;
+  status: "critical" | "watch" | "stable";
+  top_moved_drivers: SentinelDriverMove[];
+}
+
+export interface SentinelResponse {
+  quarter: string;
+  quarters: string[];
+  alerts: SentinelItem[];
+  items: SentinelItem[];
+}
+
+export async function fetchSentinel(quarter: string): Promise<SentinelResponse> {
+  return request<SentinelResponse>(`/sentinel?quarter=${encodeURIComponent(quarter)}`);
+}
+
 export async function fetchDecisions(): Promise<DecisionRecord[]> {
   return request<DecisionRecord[]>("/decisions");
 }

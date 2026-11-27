@@ -86,6 +86,30 @@ class CounterfactualResponse(BaseModel):
     funded_sample: List[str]
 
 
+class SentinelDriverMoveOut(BaseModel):
+    feature: str
+    label: str
+    delta_shap: float
+    current_shap: float
+
+
+class SentinelItemOut(BaseModel):
+    business_id: str
+    sector: str
+    risk_score: float
+    prev_risk_score: float
+    risk_delta: float
+    status: str
+    top_moved_drivers: List[SentinelDriverMoveOut]
+
+
+class SentinelResponse(BaseModel):
+    quarter: str
+    quarters: List[str]
+    alerts: List[SentinelItemOut]
+    items: List[SentinelItemOut]
+
+
 class FundedBusinessOut(BaseModel):
     business_id: str
     sector: str

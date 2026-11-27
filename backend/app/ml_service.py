@@ -92,6 +92,7 @@ class NeuroTrackMLService:
     def __init__(self) -> None:
         self.model: xgb.XGBClassifier | None = None
         self.explainer: shap.TreeExplainer | None = None
+        self._sentinel_cache: Dict[str, Dict[str, Any]] | None = None
 
     def ensure_loaded(self) -> None:
         if self.model is not None and self.explainer is not None:
@@ -311,6 +312,98 @@ class NeuroTrackMLService:
             "skipped_by_optimizer": skipped_by_optimizer,
             "picked_by_optimizer": picked_by_optimizer,
         }
+
+    def get_sentinel_quarter(self, cohort_df: pd.DataFrame, quarter: str) -> Dict[str, Any]:
+        """Generate strictly causal simulated quarterly history Q1->Q4 (fixed seed, no future info)."""
+        self.ensure_loaded()
+        assert self.model is not None and self.explainer is not None
+
+        quarters = ["Q1", "Q2", "Q3", "Q4"]
+        if quarter not in quarters:
+            quarter = "Q4"
+
+        if self._sentinel_cache is None:
+            rng = np.random.default_rng(42)
+            base_df = cohort_df.reset_index(drop=True).copy()
+            n_rows = len(base_df)
+
+            # Causal state initialized at Q1 from starting snapshot (no future info)
+            q_frames: Dict[str, pd.DataFrame] = {}
+            q_risks: Dict[str, np.ndarray] = {}
+            q_shaps: Dict[str, np.ndarray] = {}
+
+            curr = base_df[FEATURE_COLS].copy()
+            for q_idx, q_name in enumerate(quarters):
+                if q_idx > 0:
+                    # Strictly causal transition from previous quarter Q_{t-1} -> Q_t
+                    cf_shock = rng.normal(-0.02, 0.10, size=n_rows)
+                    delay_shock = rng.normal(1.5, 4.5, size=n_rows)
+                    cr_shock = rng.normal(-0.03, 0.14, size=n_rows)
+                    npm_shock = rng.normal(-0.005, 0.025, size=n_rows)
+                    rev_shock = rng.normal(-0.01, 0.04, size=n_rows)
+
+                    curr = curr.copy()
+                    curr["cash_flow_to_debt"] = np.clip(curr["cash_flow_to_debt"] + cf_shock, -0.6, 1.2)
+                    curr["payment_delay_days"] = np.clip(curr["payment_delay_days"] + delay_shock, 0.0, 90.0)
+                    curr["current_ratio"] = np.clip(curr["current_ratio"] + cr_shock, 0.2, 4.0)
+                    curr["quick_ratio"] = np.clip(curr["current_ratio"] - rng.uniform(0.2, 0.5, size=n_rows), 0.1, 3.5)
+                    curr["net_profit_margin"] = np.clip(curr["net_profit_margin"] + npm_shock, -0.4, 0.4)
+                    curr["revenue_growth_3m"] = np.clip(curr["revenue_growth_3m"] + rev_shock, -0.6, 0.6)
+
+                q_frames[q_name] = curr
+                q_risks[q_name] = self.model.predict_proba(curr)[:, 1]
+                sv = self.explainer(curr)
+                vals = np.asarray(sv.values)
+                q_shaps[q_name] = vals[:, :, 1] if vals.ndim == 3 else vals
+
+            cache: Dict[str, Dict[str, Any]] = {}
+            for q_idx, q_name in enumerate(quarters):
+                prev_name = quarters[max(0, q_idx - 1)]
+                items: List[Dict[str, Any]] = []
+                for row_i in range(n_rows):
+                    risk_now = float(q_risks[q_name][row_i])
+                    risk_prev = float(q_risks[prev_name][row_i])
+                    delta = risk_now - risk_prev
+
+                    shap_now = q_shaps[q_name][row_i]
+                    shap_prev = q_shaps[prev_name][row_i]
+                    shap_diff = shap_now - shap_prev
+
+                    # Top 3 SHAP drivers that moved (or largest magnitude in Q1)
+                    order = np.argsort(
+                        np.abs(shap_now) if q_idx == 0 else np.abs(shap_diff)
+                    )[::-1][:3]
+                    moved = [
+                        {
+                            "feature": FEATURE_COLS[c_idx],
+                            "label": FEATURE_LABELS[FEATURE_COLS[c_idx]],
+                            "delta_shap": round(float(shap_diff[c_idx]), 3),
+                            "current_shap": round(float(shap_now[c_idx]), 3),
+                        }
+                        for c_idx in order
+                    ]
+                    items.append(
+                        {
+                            "business_id": str(base_df.loc[row_i, "business_id"]),
+                            "sector": str(base_df.loc[row_i, "sector"]),
+                            "risk_score": round(risk_now, 4),
+                            "prev_risk_score": round(risk_prev, 4),
+                            "risk_delta": round(delta, 4),
+                            "status": risk_status(risk_now),
+                            "top_moved_drivers": moved,
+                        }
+                    )
+
+                alerts = sorted(items, key=lambda x: x["risk_delta"], reverse=True)[:12]
+                cache[q_name] = {
+                    "quarter": q_name,
+                    "quarters": quarters,
+                    "alerts": alerts,
+                    "items": items[:50],
+                }
+            self._sentinel_cache = cache
+
+        return self._sentinel_cache[quarter]
 
 
 ml_service = NeuroTrackMLService()
