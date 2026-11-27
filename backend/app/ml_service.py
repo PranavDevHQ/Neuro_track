@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import shap
 import xgboost as xgb
+from sklearn.model_selection import StratifiedKFold, cross_val_predict
 
 from app.config import BASE_DIR, REPO_ROOT
 
@@ -124,6 +125,45 @@ class NeuroTrackMLService:
         self.ensure_loaded()
         assert self.model is not None
         return self.model.predict_proba(df[FEATURE_COLS])[:, 1]
+
+    def predict_oof(self, df: pd.DataFrame) -> np.ndarray:
+        """Compute honest 5-fold out-of-fold risk probabilities without in-sample leakage."""
+        cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+        base_clf = xgb.XGBClassifier(
+            n_estimators=300,
+            max_depth=4,
+            learning_rate=0.08,
+            subsample=0.9,
+            colsample_bytree=0.9,
+            eval_metric="logloss",
+            random_state=42,
+        )
+        probs = cross_val_predict(
+            base_clf,
+            df[FEATURE_COLS],
+            df["distress"],
+            cv=cv,
+            method="predict_proba",
+        )[:, 1]
+        return probs
+
+    @staticmethod
+    def compute_honest_requested_capital(df: pd.DataFrame) -> np.ndarray:
+        """Generate requested_capital_lakhs from sector and balance-sheet size only (no distress label leakage)."""
+        rng = np.random.default_rng(42)
+        sector_mult = {
+            "Manufacturing": 1.25,
+            "Construction": 1.20,
+            "Logistics": 1.10,
+            "Textiles": 1.00,
+            "F&B": 0.90,
+            "Retail": 0.85,
+        }
+        base_draws = rng.uniform(3.0, 22.0, size=len(df))
+        sector_factors = df["sector"].map(lambda s: sector_mult.get(str(s), 1.0)).to_numpy(dtype=float)
+        size_factor = np.clip(1.0 + 0.35 * df["working_capital_to_assets"].to_numpy(dtype=float), 0.75, 1.35)
+        cap = np.clip(base_draws * sector_factors * size_factor, 1.0, 40.0)
+        return np.round(cap, 1)
 
     def predict_and_explain_one(self, features: Dict[str, float]) -> Tuple[float, float, List[Dict[str, Any]]]:
         self.ensure_loaded()

@@ -1,3 +1,4 @@
+import sys
 import numpy as np
 import pandas as pd
 
@@ -11,7 +12,7 @@ DEMO_PASSWORD = "neurotrack-demo"
 DEMO_NAME = "Demo Risk Analyst"
 
 
-def seed() -> None:
+def seed(force_reseed: bool = False) -> None:
     db = SessionLocal()
     try:
         user = db.query(User).filter(User.email == DEMO_EMAIL).first()
@@ -30,20 +31,28 @@ def seed() -> None:
             print(f"Demo user already exists: {DEMO_EMAIL}")
 
         existing_count = db.query(Business).count()
-        if existing_count > 0:
+        if existing_count > 0 and not force_reseed:
             print(f"Businesses already seeded ({existing_count} rows); skipping dataset import.")
             return
 
+        if existing_count > 0 and force_reseed:
+            db.query(Prediction).delete()
+            db.query(Business).delete()
+            db.commit()
+            print("Cleared existing businesses and predictions for honest re-seed.")
+
         dataset_path = find_dataset_path()
         df = pd.read_csv(dataset_path)
-        risk_scores = ml_service.predict_batch(df)
+        # Honest 5-fold out-of-fold risk scores & label-free requested capital (sector + size only)
+        risk_scores = ml_service.predict_oof(df)
+        honest_capital = ml_service.compute_honest_requested_capital(df)
 
         businesses = []
         predictions = []
         for idx, row in df.iterrows():
             risk_score = float(risk_scores[idx])
             recovery_prob = compute_recovery_prob(risk_score, float(row["cash_flow_to_debt"]))
-            req_cap = float(row["requested_capital_lakhs"])
+            req_cap = float(honest_capital[idx])
             expected_val = req_cap * recovery_prob
 
             businesses.append(
@@ -84,4 +93,4 @@ def seed() -> None:
 
 
 if __name__ == "__main__":
-    seed()
+    seed(force_reseed="--reseed" in sys.argv)
