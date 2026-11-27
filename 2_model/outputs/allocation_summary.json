@@ -1,0 +1,15 @@
+{
+  "budget_lakhs": 150,
+  "n_candidates": 3019,
+  "optimized": {
+    "n_funded": 11,
+    "capital_deployed": 150.0,
+    "expected_value_recovered": 96.8
+  },
+  "naive": {
+    "n_funded": 10,
+    "capital_deployed": 150.0,
+    "expected_value_recovered": 52.5
+  },
+  "uplift_pct": 84.4
+}

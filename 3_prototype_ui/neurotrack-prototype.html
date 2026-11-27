@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NeuroTrack — Rescue Capital Triage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0B0F1A; --panel:#121729; --panel-alt:#161C31; --border:#262C42;
+    --text:#E7EAF3; --muted:#8A93AD; --accent:#17B8A6;
+    --critical:#E5484D; --watch:#F2A93B; --stable:#34D399;
+    --font-head:'Space Grotesk',system-ui,sans-serif;
+    --font-body:'IBM Plex Sans',system-ui,sans-serif;
+    box-sizing:border-box;
+    padding-top:env(safe-area-inset-top,0px);
+    padding-bottom:env(safe-area-inset-bottom,0px);
+  }
+  *{box-sizing:inherit; margin:0; padding:0;}
+  html{scroll-padding-top:env(safe-area-inset-top,0px); scroll-behavior:smooth;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg); color:var(--text); font-family:var(--font-body);
+    line-height:1.5; -webkit-font-smoothing:antialiased;
+  }
+  @media (prefers-color-scheme: light){
+    :root:not([data-theme="dark"]){
+      --bg:#F4F5F8; --panel:#FFFFFF; --panel-alt:#EEF0F5; --border:#DADEE8;
+      --text:#161A26; --muted:#5B6478;
+    }
+  }
+  :root[data-theme="dark"]{ --bg:#0B0F1A; }
+
+  a{color:inherit;}
+  .wrap{max-width:640px; margin:0 auto; padding:0 18px 64px;}
+
+  header.bar{
+    position:sticky; top:0; z-index:20;
+    padding:calc(14px + env(safe-area-inset-top,0px)) 18px 14px;
+    background:color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border);
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  .brand{display:flex; align-items:center; gap:9px;}
+  .brand-mark{
+    width:9px; height:9px; border-radius:50%; background:var(--accent);
+    box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .brand-name{font-family:var(--font-head); font-weight:600; font-size:16px; letter-spacing:0.2px;}
+  .counts{display:flex; gap:12px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums;}
+  .counts span b{color:var(--text); font-weight:600;}
+
+  .hero{padding:28px 0 22px; border-bottom:1px solid var(--border);}
+  .hero h1{
+    font-family:var(--font-head); font-weight:600; font-size:26px; line-height:1.28;
+    max-width:30ch; letter-spacing:-0.2px;
+  }
+  .hero p{margin-top:10px; color:var(--muted); font-size:14.5px; max-width:46ch;}
+
+  section{padding:26px 0;}
+  section + section{border-top:1px solid var(--border);}
+  .section-head{display:flex; align-items:baseline; justify-content:space-between; margin-bottom:14px;}
+  .section-head h2{font-family:var(--font-head); font-size:15px; font-weight:600;}
+  .section-head .hint{font-size:12px; color:var(--muted);}
+
+  /* triage list */
+  .case-list{display:flex; flex-direction:column; gap:2px;}
+  .case{
+    display:flex; align-items:center; gap:12px; padding:13px 12px;
+    background:var(--panel); border-left:3px solid var(--muted);
+    cursor:pointer; min-height:44px; transition:background .15s ease;
+  }
+  .case:active{background:var(--panel-alt);}
+  .case[data-status="critical"]{border-left-color:var(--critical);}
+  .case[data-status="watch"]{border-left-color:var(--watch);}
+  .case[data-status="stable"]{border-left-color:var(--stable);}
+  .case.active{background:var(--panel-alt); outline:1px solid var(--border);}
+  .case-main{flex:1; min-width:0;}
+  .case-name{font-size:14.5px; font-weight:600;}
+  .case-sub{font-size:12px; color:var(--muted); margin-top:2px;}
+  .case-spark{width:56px; height:22px; flex-shrink:0;}
+  .case-score{font-family:var(--font-head); font-size:15px; font-weight:600; width:34px; text-align:right; flex-shrink:0;}
+
+  .chips{display:flex; gap:8px; margin-bottom:14px;}
+  .chip{
+    font-size:12px; padding:6px 11px; border:1px solid var(--border);
+    color:var(--muted); background:var(--panel); cursor:pointer; min-height:32px;
+  }
+  .chip.on{color:var(--text); border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, var(--panel));}
+
+  /* detail */
+  .detail-name{font-family:var(--font-head); font-size:19px; font-weight:600;}
+  .detail-status{font-size:12.5px; color:var(--muted); margin-top:3px;}
+  .vitals{display:grid; grid-template-columns:1fr; gap:10px; margin-top:16px;}
+  .vital{background:var(--panel); border:1px solid var(--border); padding:10px 12px;}
+  .vital-top{display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted); margin-bottom:6px;}
+  .vital svg{width:100%; height:34px; display:block;}
+
+  .diag-row{padding:9px 0; border-bottom:1px solid var(--border);}
+  .diag-row:last-child{border-bottom:none;}
+  .diag-label{font-size:13px; margin-bottom:6px; display:flex; justify-content:space-between;}
+  .diag-label span:last-child{color:var(--muted); font-size:12px;}
+  .diag-track{height:6px; background:var(--panel-alt); position:relative;}
+  .diag-fill{position:absolute; top:0; bottom:0; transition:width .5s ease;}
+
+  .rx{
+    background:var(--panel); border:1px solid var(--border); border-left:3px solid var(--accent);
+    padding:14px 14px; margin-top:16px;
+  }
+  .rx-label{font-size:11.5px; color:var(--accent); font-weight:600; margin-bottom:5px;}
+  .rx-title{font-family:var(--font-head); font-size:15px; font-weight:600; margin-bottom:5px;}
+  .rx-body{font-size:13px; color:var(--muted);}
+
+  /* allocation */
+  .budget-line{display:flex; justify-content:space-between; font-size:13px; margin-bottom:8px; color:var(--muted);}
+  .budget-line b{color:var(--text); font-weight:600;}
+  .alloc-bar{display:flex; height:30px; width:100%; overflow:hidden; border:1px solid var(--border);}
+  .alloc-seg{height:100%; opacity:.9;}
+  .alloc-table{margin-top:12px; font-size:13px;}
+  .alloc-row{display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border); gap:8px;}
+  .alloc-row:last-child{border-bottom:none;}
+  .alloc-row .n{flex:1; font-weight:500;}
+  .alloc-row .v{color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap;}
+  .toggle-row{display:flex; gap:8px; margin-bottom:14px;}
+  .summary{
+    margin-top:14px; padding:12px 14px; background:var(--panel); border:1px solid var(--border);
+    font-size:13px; display:flex; justify-content:space-between;
+  }
+  .summary b{font-family:var(--font-head); font-size:16px;}
+
+  footer{padding:26px 0 10px; font-size:12px; color:var(--muted);}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="brand-mark"></span><span class="brand-name">NeuroTrack</span></div>
+  <div class="counts" id="counts"></div>
+</header>
+
+<div class="wrap">
+  <section class="hero" style="border-top:none; padding-top:24px;">
+    <h1>Twelve businesses need help. The fund only covers four. This is how you choose.</h1>
+    <p>NeuroTrack reads early financial signals, explains what's driving each case, and allocates a fixed rescue budget to the combination of businesses that recovers the most value — not just the ones with the highest risk score.</p>
+  </section>
+
+  <section style="border-top:none; padding-top:22px;">
+    <div class="section-head"><h2>Active caseload</h2><span class="hint" id="caseCount"></span></div>
+    <div class="chips" id="chips"></div>
+    <div class="case-list" id="caseList"></div>
+  </section>
+
+  <section id="detailSection">
+    <div class="section-head"><h2>Case detail</h2><span class="hint">Tap a case above</span></div>
+    <div class="detail-name" id="dName">—</div>
+    <div class="detail-status" id="dStatus"></div>
+
+    <div class="vitals" id="dVitals"></div>
+
+    <div style="margin-top:20px;">
+      <div class="section-head" style="margin-bottom:8px;"><h2 style="font-size:13px;">What's driving it</h2></div>
+      <div id="dDiag"></div>
+    </div>
+
+    <div class="rx" id="dRx">
+      <div class="rx-label">Recommended track</div>
+      <div class="rx-title" id="rxTitle">—</div>
+      <div class="rx-body" id="rxBody"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><h2>Rescue capital allocation</h2><span class="hint">₹50L fund</span></div>
+    <div class="toggle-row">
+      <button class="chip on" data-mode="optimized">Optimized</button>
+      <button class="chip" data-mode="naive">Risk-ranked (naive)</button>
+    </div>
+    <div class="alloc-bar" id="allocBar"></div>
+    <div class="alloc-table" id="allocTable"></div>
+    <div class="summary" id="allocSummary"></div>
+  </section>
+
+  <footer>NeuroTrack · Financial early-warning &amp; capital allocation prototype · prototype data, not live</footer>
+</div>
+
+<script>
+const cases = [
+  {id:'a', name:'Kavya Textiles', status:'critical', risk:88, reach:71, ask:9,
+   vitals:{rev:[62,58,51,44,39,33], cash:[40,33,26,18,11,6], pay:[6,9,13,17,22,27]},
+   diag:[['Payment delay widened', -0.34],['Revenue down 3 straight months', -0.29],['Cash buffer under 2 weeks', -0.22],['Repeat customer orders steady', 0.09]],
+   rx:{track:'Liquidity Bridge', body:'Short-term working-capital advance to cover the payables gap; revenue trend is still intact enough to service repayment.'}},
+  {id:'b', name:'Orin Freight Co.', status:'critical', risk:81, reach:38, ask:14,
+   vitals:{rev:[70,65,60,52,44,35], cash:[50,41,30,19,9,3], pay:[8,12,19,26,34,41]},
+   diag:[['Cash buffer nearly exhausted', -0.4],['Payment delay past 40 days', -0.31],['Client concentration risk', -0.2]],
+   rx:{track:'Damage Control', body:'Recovery window is closing fast; limited upside from further capital without a structural fix to client concentration.'}},
+  {id:'c', name:'Meraki Foods', status:'watch', risk:54, reach:82, ask:5,
+   vitals:{rev:[40,42,39,41,37,36], cash:[45,44,42,40,39,37], pay:[5,6,6,8,9,10]},
+   diag:[['Slow, steady revenue softening', -0.18],['Payment terms slipping slightly', -0.09],['Cash position still healthy', 0.15]],
+   rx:{track:'Growth Advisory', body:'No urgent cash issue yet. A light-touch diversification review now can prevent this drifting into a critical case.'}},
+  {id:'d', name:'Loom & Co.', status:'watch', risk:47, reach:75, ask:4,
+   vitals:{rev:[33,35,34,36,35,34], cash:[38,37,36,35,35,33], pay:[7,7,8,9,9,11]},
+   diag:[['Payment delay creeping up', -0.14],['Revenue roughly flat', -0.05],['Order volume stable', 0.11]],
+   rx:{track:'Monitor', body:'Pattern is mild and gradual. Recheck in one cycle; no capital action needed yet.'}},
+  {id:'e', name:'Verve Analytics', status:'stable', risk:19, reach:90, ask:0,
+   vitals:{rev:[50,52,55,57,60,63], cash:[60,62,64,67,70,73], pay:[3,3,2,3,2,2]},
+   diag:[['Revenue growing steadily', 0.3],['Cash position strengthening', 0.24],['Payments consistently on time', 0.19]],
+   rx:{track:'No action', body:'Healthy on every tracked signal. Keep on standard quarterly review.'}},
+  {id:'f', name:'Bhandari Hardware', status:'stable', risk:24, reach:86, ask:0,
+   vitals:{rev:[45,46,44,47,48,49], cash:[50,51,50,52,53,54], pay:[4,4,5,4,4,3]},
+   diag:[['Revenue mildly positive', 0.16],['Cash steady', 0.13],['Payment behaviour consistent', 0.12]],
+   rx:{track:'No action', body:'Stable across all signals; no intervention warranted.'}},
+];
+
+const statusColor = {critical:'var(--critical)', watch:'var(--watch)', stable:'var(--stable)'};
+let activeFilter = 'all';
+let activeCase = cases[0].id;
+
+function sparkPath(vals, w, h){
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const range = (max - min) || 1;
+  return vals.map((v,i)=>{
+    const x = (i/(vals.length-1))*w;
+    const y = h - ((v-min)/range)*h;
+    return `${i===0?'M':'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+}
+
+function renderCounts(){
+  const c = {critical:0, watch:0, stable:0};
+  cases.forEach(k=>c[k.status]++);
+  document.getElementById('counts').innerHTML =
+    `<span style="color:var(--critical)"><b>${c.critical}</b> critical</span>
+     <span style="color:var(--watch)"><b>${c.watch}</b> watch</span>
+     <span style="color:var(--stable)"><b>${c.stable}</b> stable</span>`;
+}
+
+function renderChips(){
+  const el = document.getElementById('chips');
+  const options = [['all','All'],['critical','Critical'],['watch','Watch'],['stable','Stable']];
+  el.innerHTML = options.map(([k,l])=>`<button class="chip ${activeFilter===k?'on':''}" data-f="${k}">${l}</button>`).join('');
+  el.querySelectorAll('button').forEach(b=>b.onclick=()=>{activeFilter=b.dataset.f; renderList();});
+}
+
+function renderList(){
+  renderChips();
+  const list = cases.filter(k=> activeFilter==='all' || k.status===activeFilter);
+  document.getElementById('caseCount').textContent = `${list.length} shown`;
+  document.getElementById('caseList').innerHTML = list.map(k=>{
+    const p = sparkPath(k.vitals.rev, 56, 22);
+    return `<div class="case ${activeCase===k.id?'active':''}" data-status="${k.status}" data-id="${k.id}">
+      <div class="case-main">
+        <div class="case-name">${k.name}</div>
+        <div class="case-sub">${k.status[0].toUpperCase()+k.status.slice(1)} · reach ${k.reach}</div>
+      </div>
+      <svg class="case-spark" viewBox="0 0 56 22"><path d="${p}" fill="none" stroke="${statusColor[k.status]}" stroke-width="2"/></svg>
+      <div class="case-score">${k.risk}</div>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('.case').forEach(el=>el.onclick=()=>{activeCase=el.dataset.id; renderList(); renderDetail(); document.getElementById('detailSection').scrollIntoView({behavior:'smooth', block:'start'});});
+}
+
+function renderDetail(){
+  const k = cases.find(x=>x.id===activeCase);
+  document.getElementById('dName').textContent = k.name;
+  document.getElementById('dStatus').textContent = `Risk ${k.risk} · Reachability ${k.reach} · ${k.status[0].toUpperCase()+k.status.slice(1)}`;
+
+  const vitalDefs = [['Revenue', k.vitals.rev, statusColor[k.status]], ['Cash position', k.vitals.cash, 'var(--accent)'], ['Payment delay (days)', k.vitals.pay, 'var(--critical)']];
+  document.getElementById('dVitals').innerHTML = vitalDefs.map(([label, vals, color])=>{
+    const p = sparkPath(vals, 300, 34);
+    return `<div class="vital"><div class="vital-top"><span>${label}</span><span>${vals[vals.length-1]}</span></div>
+      <svg viewBox="0 0 300 34" preserveAspectRatio="none"><path d="${p}" fill="none" stroke="${color}" stroke-width="2"/></svg></div>`;
+  }).join('');
+
+  const maxAbs = Math.max(...k.diag.map(d=>Math.abs(d[1])));
+  document.getElementById('dDiag').innerHTML = k.diag.map(([label, val])=>{
+    const pct = Math.abs(val)/maxAbs*50;
+    const color = val<0 ? 'var(--critical)' : 'var(--stable)';
+    const side = val<0 ? `right:50%; width:${pct}%;` : `left:50%; width:${pct}%;`;
+    return `<div class="diag-row"><div class="diag-label"><span>${label}</span><span>${val>0?'+':''}${val.toFixed(2)}</span></div>
+      <div class="diag-track"><div class="diag-fill" style="${side} background:${color};"></div></div></div>`;
+  }).join('');
+
+  document.getElementById('rxTitle').textContent = k.rx.track;
+  document.getElementById('rxBody').textContent = k.rx.body;
+}
+
+function renderAllocation(mode){
+  const BUDGET = 50;
+  let order;
+  if(mode==='optimized'){
+    order = [...cases].filter(k=>k.ask>0).sort((a,b)=> (b.reach*b.risk) - (a.reach*a.risk));
+  } else {
+    order = [...cases].filter(k=>k.ask>0).sort((a,b)=> b.risk - a.risk);
+  }
+  let remaining = BUDGET, funded = [];
+  order.forEach(k=>{ if(remaining>=k.ask){ funded.push(k); remaining -= k.ask; } });
+
+  document.getElementById('allocBar').innerHTML = funded.map(k=>{
+    const pct = (k.ask/BUDGET*100).toFixed(1);
+    return `<div class="alloc-seg" style="width:${pct}%; background:${statusColor[k.status]};" title="${k.name}"></div>`;
+  }).join('') + `<div class="alloc-seg" style="width:${(remaining/BUDGET*100).toFixed(1)}%; background:var(--panel-alt);"></div>`;
+
+  let totalEV = 0;
+  document.getElementById('allocTable').innerHTML = funded.map(k=>{
+    const prob = k.reach/100;
+    const ev = (k.ask*prob).toFixed(1);
+    totalEV += parseFloat(ev);
+    return `<div class="alloc-row"><span class="n">${k.name}</span><span class="v">₹${k.ask}L → ${(prob*100).toFixed(0)}% · EV ₹${ev}L</span></div>`;
+  }).join('') + (funded.length===0 ? `<div class="alloc-row"><span class="n">No cases funded under this budget</span></div>` : '');
+
+  document.getElementById('allocSummary').innerHTML =
+    `<span>Budget deployed<br><b>₹${(BUDGET-remaining).toFixed(0)}L / ₹${BUDGET}L</b></span>
+     <span style="text-align:right;">Expected value recovered<br><b>₹${totalEV.toFixed(1)}L</b></span>`;
+}
+
+document.querySelectorAll('[data-mode]').forEach(b=>{
+  b.onclick = ()=>{
+    document.querySelectorAll('[data-mode]').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on');
+    renderAllocation(b.dataset.mode);
+  };
+});
+
+renderCounts();
+renderList();
+renderDetail();
+renderAllocation('optimized');
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "total_budget": 50000000,
+  "candidates_considered": 463,
+  "naive_risk_ranked": {
+    "businesses_funded": 396,
+    "capital_deployed": 49961279.0,
+    "expected_value_recovered": 22573272.0,
+    "recovery_efficiency_pct": 45.18
+  },
+  "optimized_allocation": {
+    "businesses_funded": 395,
+    "capital_deployed": 49957099.0,
+    "expected_value_recovered": 25004062.0,
+    "recovery_efficiency_pct": 50.05
+  },
+  "improvement": {
+    "additional_expected_value_recovered": 2430790.0,
+    "pct_improvement": 10.77,
+    "additional_businesses_saved": -1
+  }
+}

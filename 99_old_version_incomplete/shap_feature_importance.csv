@@ -1,0 +1,10 @@
+feature,mean_abs_shap
+liquidity_ratio,0.59517866
+debt_ratio,0.35381377
+revenue_trend_3m,0.3159987
+cashflow_trend_3m,0.24223447
+payment_delay_trend_3m,0.19244072
+revenue_volatility,0.11818797
+revenue_last,0.09736176
+payment_delay_last,0.091669604
+cashflow_last,0.07537934
