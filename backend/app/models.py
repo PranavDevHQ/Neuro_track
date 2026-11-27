@@ -92,6 +92,7 @@ class Decision(Base):
         nullable=False,
         index=True,
     )
+    recommended_action = Column(String(64), nullable=False, default="Approve Optimizer")
     decision = Column(String(64), nullable=False)
     reason = Column(Text, nullable=False)
     decided_by = Column(String(255), nullable=False)

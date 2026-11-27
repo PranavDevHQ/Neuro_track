@@ -20,6 +20,7 @@ from app.schemas import (
     CounterfactualResponse,
     DecisionCreateRequest,
     DecisionOut,
+    DecisionSummaryOut,
     ExplainResponse,
     LoginRequest,
     LoginResponse,
@@ -390,6 +391,7 @@ def create_decision(
 
     record = Decision(
         allocation_id=alloc.id,
+        recommended_action=payload.recommended_action.strip(),
         decision=payload.decision.strip(),
         reason=payload.reason.strip(),
         decided_by=user.email,
@@ -401,6 +403,7 @@ def create_decision(
     return DecisionOut(
         id=record.id,
         allocation_id=record.allocation_id,
+        recommended_action=record.recommended_action,
         decision=record.decision,
         reason=record.reason,
         decided_by=record.decided_by,
@@ -427,6 +430,7 @@ def list_decisions(
         DecisionOut(
             id=d.id,
             allocation_id=d.allocation_id,
+            recommended_action=d.recommended_action,
             decision=d.decision,
             reason=d.reason,
             decided_by=d.decided_by,
@@ -438,6 +442,33 @@ def list_decisions(
         )
         for d, a in rows
     ]
+
+
+@app.get("/decisions/summary", response_model=DecisionSummaryOut)
+def decisions_summary(
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = db.query(Decision).all()
+    total = len(rows)
+    overrides = [d for d in rows if "approve" not in d.decision.lower()]
+    override_count = len(overrides)
+    override_rate = (override_count / total * 100.0) if total > 0 else 0.0
+
+    counts: dict[str, int] = {}
+    for d in overrides:
+        key = d.reason.strip()
+        counts[key] = counts.get(key, 0) + 1
+    top_reasons = [
+        {"reason": k, "count": v}
+        for k, v in sorted(counts.items(), key=lambda kv: kv[1], reverse=True)[:5]
+    ]
+    return DecisionSummaryOut(
+        total_decisions=total,
+        override_count=override_count,
+        override_rate_pct=round(override_rate, 1),
+        top_override_reasons=top_reasons,
+    )
 
 
 @app.get("/sentinel", response_model=SentinelResponse)

@@ -85,6 +85,7 @@ export interface AllocateResponse {
 export interface DecisionRecord {
   id: number;
   allocation_id: number;
+  recommended_action: string;
   decision: string;
   reason: string;
   decided_by: string;
@@ -93,6 +94,13 @@ export interface DecisionRecord {
   baseline_expected_value: number | null;
   optimizer_expected_value: number | null;
   optimizer_n_funded: number | null;
+}
+
+export interface DecisionSummary {
+  total_decisions: number;
+  override_count: number;
+  override_rate_pct: number;
+  top_override_reasons: Array<{ reason: string; count: number }>;
 }
 
 const TOKEN_KEY = "neurotrack_token";
@@ -226,12 +234,22 @@ export async function runAllocation(budget: number): Promise<AllocateResponse> {
 export async function submitDecision(
   allocationId: number,
   decision: string,
-  reason: string
+  reason: string,
+  recommendedAction = "Approve Optimizer"
 ): Promise<DecisionRecord> {
   return request<DecisionRecord>("/decisions", {
     method: "POST",
-    body: JSON.stringify({ allocation_id: allocationId, decision, reason }),
+    body: JSON.stringify({
+      allocation_id: allocationId,
+      recommended_action: recommendedAction,
+      decision,
+      reason,
+    }),
   });
+}
+
+export async function fetchDecisionSummary(): Promise<DecisionSummary> {
+  return request<DecisionSummary>("/decisions/summary");
 }
 
 export interface SentinelDriverMove {

@@ -150,6 +150,7 @@ class AllocateResponse(BaseModel):
 
 class DecisionCreateRequest(BaseModel):
     allocation_id: int
+    recommended_action: str = Field(default="Approve Optimizer", min_length=1, max_length=64)
     decision: str = Field(..., min_length=1, max_length=64)
     reason: str = Field(..., min_length=1, max_length=2000)
 
@@ -157,6 +158,7 @@ class DecisionCreateRequest(BaseModel):
 class DecisionOut(BaseModel):
     id: int
     allocation_id: int
+    recommended_action: str = "Approve Optimizer"
     decision: str
     reason: str
     decided_by: str
@@ -165,3 +167,15 @@ class DecisionOut(BaseModel):
     baseline_expected_value: Optional[float] = None
     optimizer_expected_value: Optional[float] = None
     optimizer_n_funded: Optional[int] = None
+
+
+class OverrideReasonCountOut(BaseModel):
+    reason: str
+    count: int
+
+
+class DecisionSummaryOut(BaseModel):
+    total_decisions: int
+    override_count: int
+    override_rate_pct: float
+    top_override_reasons: List[OverrideReasonCountOut]
