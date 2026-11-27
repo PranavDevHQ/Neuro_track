@@ -4,6 +4,7 @@ import { getToken } from "./api";
 import { AllocationPage } from "./pages/AllocationPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { DecisionLogPage } from "./pages/DecisionLogPage";
+import { DifferencePage } from "./pages/DifferencePage";
 import { LoginPage } from "./pages/LoginPage";
 import { PortfolioPage } from "./pages/PortfolioPage";
 import { RankVsAllocatePage } from "./pages/RankVsAllocatePage";
@@ -57,6 +58,14 @@ export function App() {
           element={
             <RequireAuth>
               <DecisionLogPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/difference"
+          element={
+            <RequireAuth>
+              <DifferencePage />
             </RequireAuth>
           }
         />

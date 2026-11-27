@@ -50,6 +50,12 @@ export function Layout({ children }: LayoutProps) {
             >
               Decision Log
             </NavLink>
+            <NavLink
+              to="/difference"
+              className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+            >
+              How It Differs
+            </NavLink>
           </nav>
 
           <div className="user-bar">
