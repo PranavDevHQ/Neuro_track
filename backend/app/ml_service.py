@@ -1,0 +1,274 @@
+import json
+import pickle
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+import numpy as np
+import pandas as pd
+import shap
+import xgboost as xgb
+
+from app.config import BASE_DIR, REPO_ROOT
+
+FEATURE_COLS: List[str] = [
+    "current_ratio",
+    "quick_ratio",
+    "debt_to_equity",
+    "return_on_assets",
+    "net_profit_margin",
+    "revenue_growth_3m",
+    "payment_delay_days",
+    "cash_flow_to_debt",
+    "interest_coverage_ratio",
+    "working_capital_to_assets",
+]
+
+FEATURE_LABELS: Dict[str, str] = {
+    "current_ratio": "Current ratio",
+    "quick_ratio": "Quick ratio",
+    "debt_to_equity": "Debt to equity",
+    "return_on_assets": "Return on assets",
+    "net_profit_margin": "Net profit margin",
+    "revenue_growth_3m": "3M revenue growth",
+    "payment_delay_days": "Payment delay (days)",
+    "cash_flow_to_debt": "Cash flow to debt",
+    "interest_coverage_ratio": "Interest coverage",
+    "working_capital_to_assets": "Working capital / assets",
+}
+
+KNOWN_LIMITATIONS: List[str] = [
+    "Synthetic dataset: generated from a latent health variable in 2_model/generate_dataset.py; metrics demonstrate pipeline mechanics rather than real SME default rates.",
+    "Assumed recovery formula: expected_recovery_prob = clip(0.85 - 0.5*risk_score + 0.15*max(cash_flow_to_debt, 0), 0.05, 0.95) is an assumed heuristic, not trained on historical recovery outcomes.",
+    "Model alignment: 2_model/train_models.py selects Logistic Regression as best by F1 (0.889), whereas explainability.py and allocation_optimizer.py use XGBoost (F1 0.880) with TreeSHAP; the backend preserves XGBoost + TreeSHAP for exact parity with the allocation pipeline.",
+    "Capital discretization: 0/1 knapsack DP rounds requested_capital_lakhs to the nearest 0.5L grid (scale=2) for tractable dynamic programming, matching 2_model/allocation_optimizer.py.",
+    "Validation split: random stratified 80/20 split with no temporal column in the synthetic CSV.",
+]
+
+CACHE_PATH = BASE_DIR / "app" / "xgb_cache.pkl"
+
+
+def find_dataset_path() -> Path:
+    candidates = [
+        REPO_ROOT / "2_model" / "outputs" / "neurotrack_dataset.csv",
+        BASE_DIR / "data" / "neurotrack_dataset.csv",
+    ]
+    for path in candidates:
+        if path.exists():
+            return path
+    raise FileNotFoundError("Could not locate 2_model/outputs/neurotrack_dataset.csv")
+
+
+def find_metrics_path() -> Path | None:
+    candidates = [
+        REPO_ROOT / "2_model" / "outputs" / "model_metrics.json",
+        BASE_DIR / "data" / "model_metrics.json",
+    ]
+    for path in candidates:
+        if path.exists():
+            return path
+    return None
+
+
+def risk_status(risk_score: float) -> str:
+    if risk_score >= 0.7:
+        return "critical"
+    if risk_score >= 0.4:
+        return "watch"
+    return "stable"
+
+
+def compute_recovery_prob(risk_score: float, cash_flow_to_debt: float) -> float:
+    """Exact assumed recovery probability formula from 2_model/allocation_optimizer.py."""
+    return float(
+        np.clip(
+            0.85 - 0.5 * risk_score + 0.15 * max(float(cash_flow_to_debt), 0.0),
+            0.05,
+            0.95,
+        )
+    )
+
+
+class NeuroTrackMLService:
+    def __init__(self) -> None:
+        self.model: xgb.XGBClassifier | None = None
+        self.explainer: shap.TreeExplainer | None = None
+
+    def ensure_loaded(self) -> None:
+        if self.model is not None and self.explainer is not None:
+            return
+
+        if CACHE_PATH.exists():
+            with open(CACHE_PATH, "rb") as f:
+                self.model = pickle.load(f)
+        else:
+            dataset_path = find_dataset_path()
+            df = pd.read_csv(dataset_path)
+            model = xgb.XGBClassifier(
+                n_estimators=300,
+                max_depth=4,
+                learning_rate=0.08,
+                subsample=0.9,
+                colsample_bytree=0.9,
+                eval_metric="logloss",
+                random_state=42,
+            )
+            model.fit(df[FEATURE_COLS], df["distress"])
+            with open(CACHE_PATH, "wb") as f:
+                pickle.dump(model, f)
+            self.model = model
+
+        self.explainer = shap.TreeExplainer(self.model)
+
+    def predict_batch(self, df: pd.DataFrame) -> np.ndarray:
+        self.ensure_loaded()
+        assert self.model is not None
+        return self.model.predict_proba(df[FEATURE_COLS])[:, 1]
+
+    def predict_and_explain_one(self, features: Dict[str, float]) -> Tuple[float, float, List[Dict[str, Any]]]:
+        self.ensure_loaded()
+        assert self.model is not None and self.explainer is not None
+
+        row_dict = {col: float(features[col]) for col in FEATURE_COLS}
+        row_df = pd.DataFrame([row_dict], columns=FEATURE_COLS)
+        risk_score = float(self.model.predict_proba(row_df)[0, 1])
+        recovery_prob = compute_recovery_prob(risk_score, row_dict["cash_flow_to_debt"])
+
+        sv = self.explainer(row_df)
+        vals = np.asarray(sv.values)
+        if vals.ndim == 3:
+            row_shap = vals[0, :, 1]
+        else:
+            row_shap = vals[0]
+
+        drivers: List[Dict[str, Any]] = []
+        for idx, col in enumerate(FEATURE_COLS):
+            drivers.append(
+                {
+                    "feature": col,
+                    "label": FEATURE_LABELS[col],
+                    "value": round(float(row_shap[idx]), 4),
+                    "feature_value": round(row_dict[col], 4),
+                }
+            )
+        drivers.sort(key=lambda item: abs(item["value"]), reverse=True)
+        return risk_score, recovery_prob, drivers
+
+    def run_allocation(self, candidates_df: pd.DataFrame, budget_lakhs: float) -> Dict[str, Any]:
+        """Exact 0/1 Knapsack DP and Naive risk-only baseline from 2_model/allocation_optimizer.py."""
+        flagged = candidates_df[candidates_df["risk_score"] > 0.5].copy()
+        if flagged.empty:
+            empty_strategy = {
+                "n_funded": 0,
+                "capital_deployed": 0.0,
+                "expected_value": 0.0,
+                "efficiency_pct": 0.0,
+                "businesses": [],
+            }
+            return {
+                "budget_lakhs": round(float(budget_lakhs), 2),
+                "n_candidates": 0,
+                "uplift_pct": 0.0,
+                "baseline": empty_strategy,
+                "optimizer": empty_strategy,
+            }
+
+        flagged["expected_recovery_prob"] = np.clip(
+            0.85 - 0.5 * flagged["risk_score"] + 0.15 * flagged["cash_flow_to_debt"].clip(lower=0),
+            0.05,
+            0.95,
+        )
+
+        scale = 2  # 0.5L resolution matching 2_model/allocation_optimizer.py
+        cap = flagged.reset_index(drop=True)
+        cap["requested_capital_lakhs"] = (cap["requested_capital_lakhs"] * scale).round() / scale
+        cap["expected_value"] = cap["requested_capital_lakhs"] * cap["expected_recovery_prob"]
+        weights = (cap["requested_capital_lakhs"] * scale).round().astype(int).values
+        values = cap["expected_value"].values
+        n = len(cap)
+        W = int(round(budget_lakhs * scale))
+
+        dp = np.zeros((n + 1, W + 1))
+        for i in range(1, n + 1):
+            w_i, v_i = weights[i - 1], values[i - 1]
+            dp[i, :] = dp[i - 1, :]
+            if w_i <= W:
+                dp[i, w_i:] = np.maximum(dp[i - 1, w_i:], dp[i - 1, : W - w_i + 1] + v_i)
+
+        selected: List[int] = []
+        w = W
+        for i in range(n, 0, -1):
+            if dp[i, w] != dp[i - 1, w]:
+                selected.append(i - 1)
+                w -= weights[i - 1]
+        selected = sorted(selected)
+
+        optimized = cap.iloc[selected]
+        optimized_spend = float(optimized["requested_capital_lakhs"].sum())
+        optimized_value = float(optimized["expected_value"].sum())
+
+        # Naive baseline: fund highest risk_score first until budget exhausted
+        naive_sorted = cap.sort_values("risk_score", ascending=False)
+        naive_spend = 0.0
+        naive_value = 0.0
+        naive_indices: List[int] = []
+        for idx, row in naive_sorted.iterrows():
+            if naive_spend + float(row["requested_capital_lakhs"]) <= budget_lakhs + 1e-9:
+                naive_spend += float(row["requested_capital_lakhs"])
+                naive_value += float(row["expected_value"])
+                naive_indices.append(idx)
+
+        naive_df = cap.loc[naive_indices]
+
+        def to_business_list(frame: pd.DataFrame) -> List[Dict[str, Any]]:
+            items: List[Dict[str, Any]] = []
+            for _, r in frame.iterrows():
+                items.append(
+                    {
+                        "business_id": str(r["business_id"]),
+                        "sector": str(r["sector"]),
+                        "risk_score": round(float(r["risk_score"]), 4),
+                        "requested_capital": round(float(r["requested_capital_lakhs"]), 1),
+                        "expected_recovery_prob": round(float(r["expected_recovery_prob"]), 4),
+                        "expected_value": round(float(r["expected_value"]), 2),
+                    }
+                )
+            return items
+
+        uplift = ((optimized_value - naive_value) / naive_value * 100.0) if naive_value > 0 else 0.0
+        opt_eff = (optimized_value / optimized_spend * 100.0) if optimized_spend > 0 else 0.0
+        naive_eff = (naive_value / naive_spend * 100.0) if naive_spend > 0 else 0.0
+
+        return {
+            "budget_lakhs": round(float(budget_lakhs), 2),
+            "n_candidates": int(len(cap)),
+            "uplift_pct": round(float(uplift), 1),
+            "baseline": {
+                "n_funded": int(len(naive_df)),
+                "capital_deployed": round(naive_spend, 1),
+                "expected_value": round(naive_value, 1),
+                "efficiency_pct": round(naive_eff, 1),
+                "businesses": to_business_list(naive_df),
+            },
+            "optimizer": {
+                "n_funded": int(len(optimized)),
+                "capital_deployed": round(optimized_spend, 1),
+                "expected_value": round(optimized_value, 1),
+                "efficiency_pct": round(opt_eff, 1),
+                "businesses": to_business_list(optimized),
+            },
+        }
+
+
+ml_service = NeuroTrackMLService()
+
+
+def load_model_metrics() -> Dict[str, Any]:
+    path = find_metrics_path()
+    metrics = {}
+    if path is not None:
+        with open(path, "r") as f:
+            metrics = json.load(f)
+    return {
+        "metrics": metrics,
+        "limitations": KNOWN_LIMITATIONS,
+    }

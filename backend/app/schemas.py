@@ -1,0 +1,111 @@
+from datetime import datetime
+from typing import Dict, List, Optional
+from pydantic import BaseModel, Field
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class UserOut(BaseModel):
+    email: str
+    full_name: str
+    role: str
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
+class BusinessSummaryOut(BaseModel):
+    business_id: str
+    sector: str
+    requested_capital: float
+    risk_score: float
+    expected_recovery_prob: float
+    expected_value: float
+    distress: int
+    status: str
+
+
+class DriverOut(BaseModel):
+    feature: str
+    label: str
+    value: float
+    feature_value: float
+
+
+class ExplainResponse(BaseModel):
+    business_id: str
+    sector: str
+    requested_capital: float
+    risk_score: float
+    expected_recovery_prob: float
+    status: str
+    features: Dict[str, float]
+    drivers: List[DriverOut]
+
+
+class WhatIfRequest(BaseModel):
+    business_id: str
+    features: Dict[str, float]
+
+
+class WhatIfResponse(BaseModel):
+    business_id: str
+    risk_score: float
+    expected_recovery_prob: float
+    status: str
+    drivers: List[DriverOut]
+
+
+class AllocateRequest(BaseModel):
+    budget: float = Field(..., gt=0, le=5000, description="Rescue budget in lakhs INR")
+
+
+class FundedBusinessOut(BaseModel):
+    business_id: str
+    sector: str
+    risk_score: float
+    requested_capital: float
+    expected_recovery_prob: float
+    expected_value: float
+
+
+class StrategyResultOut(BaseModel):
+    n_funded: int
+    capital_deployed: float
+    expected_value: float
+    efficiency_pct: float
+    businesses: List[FundedBusinessOut]
+
+
+class AllocateResponse(BaseModel):
+    allocation_id: int
+    budget_lakhs: float
+    n_candidates: int
+    uplift_pct: float
+    baseline: StrategyResultOut
+    optimizer: StrategyResultOut
+
+
+class DecisionCreateRequest(BaseModel):
+    allocation_id: int
+    decision: str = Field(..., min_length=1, max_length=64)
+    reason: str = Field(..., min_length=1, max_length=2000)
+
+
+class DecisionOut(BaseModel):
+    id: int
+    allocation_id: int
+    decision: str
+    reason: str
+    decided_by: str
+    created_at: datetime
+    budget_lakhs: Optional[float] = None
+    baseline_expected_value: Optional[float] = None
+    optimizer_expected_value: Optional[float] = None
+    optimizer_n_funded: Optional[int] = None
